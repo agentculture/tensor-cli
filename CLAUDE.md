@@ -1,28 +1,149 @@
-# CLAUDE.md — seed / bootstrap placeholder
+# CLAUDE.md
 
-> **This is a self-initializing seed, not a finished runtime prompt.**
-> Run `/init` (or describe the agent's domain to your AI assistant) to
-> re-initialize this file into a full runtime prompt, using the description
-> below and the scaffolded repo as context.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Agent
+## What this repo actually is
 
-This repository hosts the **tensor-cli** agent.
+`tensor-cli` is a **clonable AgentCulture mesh-agent template**, scaffolded from
+`culture-agent-template`. Despite the description "Agent/CLI for tensor
+operations and ML tensor manipulation," **no tensor logic exists yet** — the
+codebase is the template baseline: an agent-first CLI (the introspection verbs
+below), a mesh identity, the vendored skill kit, and CI/deploy wiring. The
+tensor domain is the *intended* build, not the current state. Treat domain work
+as greenfield; add it as new noun groups (see "Adding a verb or noun" below).
 
-## Description
+The runtime package (`tensor/`) has **zero third-party dependencies** — keep it
+that way. The CLI is cited (cite-don't-import) from the `teken` `python-cli`
+reference; new code should follow the same patterns rather than pull deps.
 
-Agent/CLI for tensor operations and ML tensor manipulation
+## Commands
 
-## Re-init instruction
+```bash
+uv sync                                   # create .venv + install (incl. dev group)
+uv run pytest -n auto                      # full suite (xdist parallel)
+uv run pytest tests/test_cli.py::test_whoami_json   # a single test
+uv run pytest -n auto --cov=tensor --cov-report=term # with coverage (CI gate: 60%)
+uv run teken cli doctor . --strict         # the agent-first rubric gate CI enforces
+```
 
-This file is a seed. To expand it into your full runtime prompt:
+Lint (all must pass — CI runs each):
 
-1. Open this repo in Claude Code (or your preferred AI assistant).
-2. Run `/init` — the assistant will read the repo, incorporate the description
-   above, and replace this seed with a complete `CLAUDE.md`.
-3. Commit the result.
+```bash
+uv run black --check tensor tests
+uv run isort --check-only tensor tests
+uv run flake8 tensor tests
+uv run bandit -c pyproject.toml -r tensor
+markdownlint-cli2 "**/*.md" "#node_modules" "#.local" "#.claude/skills" "#.teken"
+```
 
-Until you run `/init`, `tensor-cli` satisfies the `steward doctor`
-`prompt-file-present` and `backend-consistency` invariants (a `CLAUDE.md`
-exists and `culture.yaml` declares `backend: claude`) but the prompt is not
-yet tailored to this agent's domain.
+### Running the CLI — name gotcha
+
+The installed console command is **`tensor`**, not `tensor-cli`:
+
+```bash
+uv run tensor whoami        # correct
+uv run python -m tensor whoami   # equivalent
+```
+
+`tensor-cli` is the **distribution/package name** and the `prog` shown in
+`--help` and all docs — but `[project.scripts]` in `pyproject.toml` binds the
+executable to `tensor`. The README's `uv run tensor-cli …` examples will fail.
+If the gap is intentional, leave it; if you "fix" it, change `[project.scripts]`,
+not the prose.
+
+## Architecture
+
+A single argparse tree with a uniform plugin-style registration contract.
+
+- **`tensor/cli/__init__.py`** — `main()` → `_build_parser()` → `_dispatch()`.
+  Each command module exposes a `register(sub)` that adds its subparser and sets
+  `func`. To add a command you import it in `_build_parser()` and call
+  `register(sub)` — nothing else is wired.
+- **Error contract (`tensor/cli/_errors.py`)** — every failure raises
+  `CliError(code, message, remediation)`. `_dispatch()` catches it (and wraps any
+  stray exception) so **no Python traceback ever reaches stderr**. Argparse
+  errors are also routed through this: `_CliArgumentParser.error()` overrides the
+  default `prog: error:` / exit-2 behaviour and emits the structured form with
+  exit 1. Subparsers inherit it via `parser_class=_CliArgumentParser`.
+- **Output contract (`tensor/cli/_output.py`)** — **results to stdout,
+  errors/diagnostics to stderr, never mixed.** Text errors render as
+  `error: …\nhint: …` (the `hint:` prefix is required by the agent-first rubric).
+  `--json` routes structured payloads to the same streams. Every verb takes
+  `--json`; honour both modes in any new command.
+- **Exit codes** — `0` success, `1` user error, `2` environment error, `3+`
+  reserved. Centralised in `_errors.py`; don't invent ad-hoc codes.
+- **`--json` parse-time peek** — JSON-mode errors can fire *before* `args.json`
+  exists (argparse failures). `main()` pre-scans raw argv and sets
+  `_CliArgumentParser._json_hint` so even parse errors honour `--json`. Preserve
+  this if you touch arg parsing.
+- **Explain catalog (`tensor/explain/`)** — `tensor/explain/catalog.py` is a
+  `dict[tuple[str,...], str]` of verbatim markdown keyed by command path;
+  `resolve()` looks it up or raises `CliError`. Every noun/verb you add must get
+  a matching catalog entry — `test_every_catalog_path_resolves` walks all keys.
+
+### The agent-first rubric (load-bearing)
+
+CI gates on `teken cli doctor . --strict`. This is why the introspection verbs
+exist and have specific shapes — don't delete them casually:
+
+- `learn` must be ≥200 chars and mention purpose, command map, exit codes,
+  `--json`, and `explain`.
+- Any noun with action-verbs must also expose `overview` (this is the entire
+  reason the `cli` noun + `cli overview` exist today).
+- Descriptive verbs (`overview`) must **never hard-fail on a bad target** —
+  `overview` accepts and ignores a stray positional path so it always exits 0.
+- `doctor` returns the rubric shape `{healthy, checks:[{id,passed,severity,
+  message,remediation}]}` and mirrors the invariants `steward doctor` checks
+  (prompt-file-present, backend-consistency) plus a skills-present check.
+
+### Adding a verb or noun
+
+1. Create `tensor/cli/_commands/<name>.py` with `register(sub)` + a
+   `cmd_<name>(args)->int` handler. Add `--json`; raise `CliError` on failure;
+   emit via `_output` helpers.
+2. Import + `register()` it in `_build_parser()`.
+3. Add a `catalog.py` entry for its path(s).
+4. If it's a *noun* with action-verbs, give it an `overview` sub-verb (reuse
+   `overview.py`'s `emit_overview` / section helpers, as `cli.py` does).
+5. Add tests under `tests/` (smoke + `--json` shape).
+
+## Identity & the skill kit
+
+- **`culture.yaml`** declares the mesh agent (`suffix: tensor-cli`,
+  `backend: claude`). `whoami`/`doctor` parse it *without* a YAML dep by walking
+  up from `__file__` and reading the first agent block — keep the parser tolerant
+  if you touch `whoami.py`. `backend: claude` requires `CLAUDE.md` to exist
+  (the backend-consistency invariant).
+- **`.claude/skills/`** is vendored **cite-don't-import** from `guildmaster`
+  (provenance + re-sync procedure in `docs/skill-sources.md`). **Do not edit
+  vendored script bodies** — only the documented identifier-only adaptations in
+  `SKILL.md`. To update a skill, re-vendor per `docs/skill-sources.md`. Some
+  skills need external tools on PATH (`devex`, `agtag`, optionally `colleague`).
+
+## PR / release conventions
+
+- **Every PR bumps the version** — even docs/config/CI. CI (`version-check` job)
+  blocks merge if `pyproject.toml` version equals `origin/main`. Use the
+  `version-bump` skill (updates `pyproject.toml` + prepends to `CHANGELOG.md`).
+- The `cicd` skill is the PR lane (layered on `devex pr`); `cicd await` polls the
+  SonarCloud gate + unresolved threads.
+- **SonarCloud coverage requires `relative_files = true`** (already set in
+  `[tool.coverage.run]`) so `coverage.xml` paths match `sonar.sources=tensor`;
+  absolute paths silently report 0% coverage.
+- Publishing is automatic via PyPI Trusted Publishing on push to `main`
+  (`.github/workflows/publish.yml`); PRs publish a `.devN` build to TestPyPI.
+
+## Renaming the template (when cloning to a real agent)
+
+The name `tensor-cli` / package `tensor/` is hard-coded in ~100 places. Discover
+every occurrence first:
+
+```bash
+git grep -n 'tensor-cli\|agentculture_tensor-cli\|tensor\b'
+```
+
+Then rename: the `tensor/` package dir, `pyproject.toml` (`name`,
+`[project.scripts]`, `[tool.hatch...]`, coverage `source`, urls), `tests/`,
+`sonar-project.properties` (`projectKey`), all docstrings/prose, and
+`culture.yaml` (`suffix`, `backend`). Re-run `/init` afterward and re-vendor only
+the skills you need.
