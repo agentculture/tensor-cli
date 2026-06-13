@@ -36,6 +36,10 @@ uv run bandit -c pyproject.toml -r tensor
 markdownlint-cli2 "**/*.md" "#node_modules" "#.local" "#.claude/skills" "#.teken"
 ```
 
+`markdownlint-cli2` is a Node tool, not part of the uv dev group — install it
+separately (CI pins `npm install -g markdownlint-cli2@0.21.0`). The other four
+come from `uv sync`.
+
 ### Running the CLI
 
 The console command, the distribution name, the argparse `prog`, the explain
@@ -80,8 +84,13 @@ A single argparse tree with a uniform plugin-style registration contract.
   this if you touch arg parsing.
 - **Explain catalog (`tensor/explain/`)** — `tensor/explain/catalog.py` is a
   `dict[tuple[str,...], str]` of verbatim markdown keyed by command path;
-  `resolve()` looks it up or raises `CliError`. Every noun/verb you add must get
-  a matching catalog entry — `test_every_catalog_path_resolves` walks all keys.
+  `resolve()` looks it up or raises `CliError`. Every noun/verb you add should
+  get a matching catalog entry. Note the coverage gap:
+  `test_every_catalog_path_resolves` only asserts that the *existing* catalog
+  keys resolve — it does **not** verify that every registered command has an
+  entry, so a command added without one won't fail that test. Only the rubric's
+  `explain_self` (the root command) is enforced in CI; entries for other verbs
+  are a convention you must uphold by hand.
 
 ### The agent-first rubric (load-bearing)
 
