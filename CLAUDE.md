@@ -36,20 +36,22 @@ uv run bandit -c pyproject.toml -r tensor
 markdownlint-cli2 "**/*.md" "#node_modules" "#.local" "#.claude/skills" "#.teken"
 ```
 
-### Running the CLI — name gotcha
+### Running the CLI
 
-The installed console command is **`tensor`**, not `tensor-cli`:
+The console command, the distribution name, the argparse `prog`, the explain
+catalog keys, and `[project.scripts]` all agree on **`tensor-cli`**:
 
 ```bash
-uv run tensor whoami        # correct
-uv run python -m tensor whoami   # equivalent
+uv run tensor-cli whoami          # installed console script
+uv run python -m tensor whoami    # equivalent (module entry point)
 ```
 
-`tensor-cli` is the **distribution/package name** and the `prog` shown in
-`--help` and all docs — but `[project.scripts]` in `pyproject.toml` binds the
-executable to `tensor`. The README's `uv run tensor-cli …` examples will fail.
-If the gap is intentional, leave it; if you "fix" it, change `[project.scripts]`,
-not the prose.
+Note the import package is still `tensor/` (so `python -m tensor`), while the
+*command* is `tensor-cli`. The agent-first rubric (`teken cli doctor`) derives
+the tool name from the first `[project.scripts]` entry and runs
+`<name> explain <name>` against the catalog — so that script name **must** match
+a catalog key in `tensor/explain/catalog.py`. If you rename the command, rename
+the catalog key (and `prog`) in the same change or the rubric gate fails.
 
 ## Architecture
 

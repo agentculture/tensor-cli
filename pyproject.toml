@@ -20,7 +20,7 @@ Homepage = "https://github.com/agentculture/tensor-cli"
 Issues = "https://github.com/agentculture/tensor-cli/issues"
 
 [project.scripts]
-tensor = "tensor.cli:main"
+tensor-cli = "tensor.cli:main"
 
 [build-system]
 requires = ["hatchling"]
